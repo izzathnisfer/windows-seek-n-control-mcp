@@ -1,0 +1,4 @@
+pywin32
+Pillow
+pytesseract
+mcp[cli]>=1.9.0

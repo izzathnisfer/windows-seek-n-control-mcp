@@ -1,0 +1,34 @@
+[project]
+name = "windows-seek-n-control"
+version = "1.0.0"
+description = "Windows automation MCP server for AI agent control - enables LLMs to capture screenshots, click, and type in Windows applications"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [
+    {name = "Windows Seek-n-Control Contributors"}
+]
+keywords = ["mcp", "windows", "automation", "ai", "llm", "agent", "ocr", "screenshot"]
+
+dependencies = [
+    "pywin32",
+    "Pillow",
+    "pytesseract",
+    "mcp[cli]>=1.9.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pytest-asyncio",
+]
+
+[project.scripts]
+windows-seek-n-control = "server:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["."]
