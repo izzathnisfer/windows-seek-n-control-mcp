@@ -99,20 +99,26 @@ class GeminiMCPClient:
     - Connects to MCP server via SSE transport
     - Automatically rotates API keys on rate limit (429) errors
     - Retry limit prevents infinite loops
+    - Chat history memory (last 10 message pairs)
     """
     
-    def __init__(self, rotator: APIKeyRotator, mcp_url: str):
+    def __init__(self, rotator: APIKeyRotator, mcp_url: str, max_history: int = 10):
         """
         Initialize the Gemini MCP client.
         
         Args:
             rotator: APIKeyRotator instance for key management
             mcp_url: URL of the MCP server SSE endpoint
+            max_history: Maximum number of message pairs to remember (default: 10)
         """
         self.rotator = rotator
         self.mcp_url = mcp_url
         self.model = "gemini-2.5-flash"
         self.session: Optional[ClientSession] = None
+        
+        # Chat history for context
+        self.chat_history: list[dict] = []
+        self.max_history = max_history  # Number of message PAIRS to keep
     
     def _create_client(self) -> genai.Client:
         """Create a new Gemini client with the current API key."""
@@ -141,15 +147,21 @@ class GeminiMCPClient:
                 client = self._create_client()
                 print(f"📤 Using API key {self.rotator.current_index + 1}/{self.rotator.total_keys}")
                 
+                # Build contents with history
+                contents = self._build_contents_with_history(prompt)
+                
                 # Make the API call with MCP tools
                 response = await client.aio.models.generate_content(
                     model=self.model,
-                    contents=prompt,
+                    contents=contents,
                     config=types.GenerateContentConfig(
                         temperature=0.7,
                         tools=[self.session] if self.session else None,
                     ),
                 )
+                
+                # Add to history
+                self._add_to_history(prompt, response.text)
                 
                 return response.text
                 
@@ -175,6 +187,52 @@ class GeminiMCPClient:
             f"Try again later. Last error: {last_error}"
         )
     
+    def _build_contents_with_history(self, prompt: str) -> list[dict]:
+        """
+        Build the contents list including chat history.
+        
+        Args:
+            prompt: The current user prompt
+            
+        Returns:
+            List of content objects for the API call
+        """
+        contents = []
+        
+        # Add previous messages from history
+        for msg in self.chat_history:
+            contents.append(msg)
+        
+        # Add current user message
+        contents.append({"role": "user", "parts": [{"text": prompt}]})
+        
+        return contents
+    
+    def _add_to_history(self, user_prompt: str, assistant_response: str):
+        """
+        Add a message exchange to history and trim if needed.
+        
+        Args:
+            user_prompt: The user's message
+            assistant_response: The model's response
+        """
+        self.chat_history.append({"role": "user", "parts": [{"text": user_prompt}]})
+        self.chat_history.append({"role": "model", "parts": [{"text": assistant_response}]})
+        
+        # Trim to keep only last N message pairs (2 messages per pair)
+        max_messages = self.max_history * 2
+        if len(self.chat_history) > max_messages:
+            self.chat_history = self.chat_history[-max_messages:]
+    
+    def clear_history(self):
+        """Clear the chat history."""
+        self.chat_history = []
+        print("🗑️ Chat history cleared!")
+    
+    def get_history_count(self) -> int:
+        """Get the number of message pairs in history."""
+        return len(self.chat_history) // 2
+    
     async def connect_and_chat(self):
         """
         Connect to MCP server and start interactive chat loop.
@@ -193,7 +251,8 @@ class GeminiMCPClient:
                     print("\n" + "="*60)
                     print("🤖 Gemini + Windows Control MCP Client")
                     print("Type your prompts to interact with Windows")
-                    print("Type 'quit' or 'exit' to stop")
+                    print(f"📝 Chat memory: last {self.max_history} messages remembered")
+                    print("Commands: 'quit' to exit, 'clear' to reset history")
                     print("="*60 + "\n")
                     
                     # Interactive chat loop
@@ -208,9 +267,18 @@ class GeminiMCPClient:
                                 print("👋 Goodbye!")
                                 break
                             
+                            if prompt.lower() == 'clear':
+                                self.clear_history()
+                                continue
+                            
+                            if prompt.lower() == 'history':
+                                print(f"📝 {self.get_history_count()} message pairs in memory")
+                                continue
+                            
                             print("🤔 Thinking...")
                             response = await self.send_prompt(prompt)
-                            print(f"\n🤖 Gemini: {response}\n")
+                            print(f"\n🤖 Gemini: {response}")
+                            print(f"   [Memory: {self.get_history_count()}/{self.max_history} messages]\n")
                             
                         except KeyboardInterrupt:
                             print("\n👋 Interrupted. Goodbye!")
