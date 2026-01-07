@@ -702,8 +702,64 @@ def get_available_keys() -> dict:
 # ============================================================================
 
 def main():
-    """Run the MCP server."""
-    mcp.run()
+    """Run the MCP server.
+    
+    Supports two transport modes:
+    - stdio (default): Standard input/output for MCP clients like Claude Desktop
+    - sse: HTTP Server-Sent Events for network access
+    
+    Usage:
+        # Default stdio mode
+        python server.py
+        
+        # SSE mode on localhost:8000
+        python server.py --transport sse
+        
+        # SSE mode on custom host/port
+        python server.py --transport sse --host 0.0.0.0 --port 8080
+    """
+    import argparse
+    
+    parser = argparse.ArgumentParser(
+        description="Windows Seek-n-Control MCP Server",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  python server.py                              # stdio mode (default)
+  python server.py --transport sse              # HTTP on localhost:8000
+  python server.py --transport sse --port 8080  # HTTP on localhost:8080
+  python server.py --transport sse --host 0.0.0.0  # Accessible on LAN
+        """
+    )
+    parser.add_argument(
+        "--transport", 
+        choices=["stdio", "sse"], 
+        default="stdio",
+        help="Transport mode: 'stdio' for MCP clients, 'sse' for HTTP access (default: stdio)"
+    )
+    parser.add_argument(
+        "--host", 
+        default="127.0.0.1",
+        help="Host to bind to for SSE transport (default: 127.0.0.1, use 0.0.0.0 for LAN access)"
+    )
+    parser.add_argument(
+        "--port", 
+        type=int, 
+        default=8000,
+        help="Port for SSE transport (default: 8000)"
+    )
+    
+    args = parser.parse_args()
+    
+    if args.transport == "sse":
+        import uvicorn
+        print(f"Starting MCP server with SSE transport on http://{args.host}:{args.port}")
+        print(f"SSE endpoint: http://{args.host}:{args.port}/sse")
+        print("Press Ctrl+C to stop the server")
+        # Get the SSE ASGI app from FastMCP and run it with uvicorn
+        uvicorn.run(mcp.sse_app(), host=args.host, port=args.port)
+    else:
+        mcp.run()
 
 
 if __name__ == "__main__":
